@@ -1,0 +1,4 @@
+# The roster never belongs in this repo. It lives in the CLIENTS_CSV secret.
+clients.csv
+.telegram_env
+__pycache__/

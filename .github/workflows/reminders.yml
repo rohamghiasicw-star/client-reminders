@@ -1,0 +1,25 @@
+name: Client Reminders
+
+on:
+  schedule:
+    # 11:00 UTC = 8:00 AM Halifax (ADT) / 7:00 AM (AST in winter)
+    - cron: '0 11 * * *'
+  workflow_dispatch: {}   # lets you (or Claude) trigger a run manually
+
+permissions: {}           # public repo, so hand the job nothing it does not need
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Send due reminders
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # The roster. Lives only as a secret, never in this repo.
+          CLIENTS_CSV: ${{ secrets.CLIENTS_CSV }}
+        run: python reminder.py
