@@ -15,6 +15,7 @@ stdout, because Actions logs on a public repo are world readable.
 import calendar
 import csv
 import io
+import json
 import os
 import sys
 import urllib.error
@@ -148,15 +149,113 @@ def send_telegram(text):
     print("Telegram send OK.")
 
 
+def initials(name):
+    """Shorten a client name so it is obvious to Roham and vague to everyone else.
+
+    Two words or more take the initials, so Co Painting becomes CP. A single word
+    takes its first two letters, so Picasshome becomes Pi. Enough to know who,
+    not enough to be a client list.
+    """
+    parts = [p for p in name.replace("-", " ").split() if p]
+    if len(parts) >= 2:
+        return "".join(p[0] for p in parts).upper()
+    return (parts[0][:2].capitalize() if parts else "??")
+
+
+def build_public_note(rows, today):
+    """The GitHub issue version. Initials and dates only, never names or money.
+
+    This lands in a PUBLIC repo, so it must survive a competitor reading it.
+    """
+    active = [r for r in rows if (r.get("Status") or "").strip().lower() == "active"]
+    due = []
+    for r in active:
+        pay_day = (r.get("Payment Day") or "").strip()
+        if not pay_day.isdigit():
+            continue
+        d = upcoming_due(int(pay_day), today)
+        if (d - today).days == PAYMENT_LEAD_DAYS:
+            due.append(f"{initials((r.get('Client') or '').strip())} ({(r.get('Service') or '').strip()}) on {fmt(d)}")
+    weekly = today.strftime("%A") == UPDATE_WEEKDAY
+    if not due and not weekly:
+        return None, None
+    bits = []
+    if due:
+        bits.append(f"{len(due)} payment{'s' if len(due) != 1 else ''} due")
+    if weekly:
+        bits.append("weekly updates")
+    title = f"{fmt(today)}: " + ", ".join(bits)
+    body = ["Reminder from the bot. Amounts and full names stay out of this issue,",
+            "check the roster for those.", ""]
+    if due:
+        body.append("Payments:")
+        body += [f"- {d}" for d in due]
+    if weekly:
+        body.append("")
+        body.append(f"Weekly update day. {len({(r.get('Client') or '').strip() for r in active})} active clients to send to.")
+    return title, "\n".join(body)
+
+
+def open_github_issue(title, body):
+    """Fallback delivery. GitHub pushes new issues to the phone by itself."""
+    token = os.environ.get("GITHUB_TOKEN")
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    if not token or not repo:
+        print("No GITHUB_TOKEN / GITHUB_REPOSITORY, skipping the issue fallback.", file=sys.stderr)
+        return False
+    data = json.dumps({"title": title, "body": body, "labels": ["reminder"]}).encode()
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/issues", data=data, method="POST",
+        headers={"Authorization": f"Bearer {token}",
+                 "Accept": "application/vnd.github+json",
+                 "Content-Type": "application/json",
+                 "User-Agent": "client-reminders"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            num = json.loads(resp.read().decode()).get("number")
+        print(f"Issue #{num} opened, GitHub will push it to your phone.")
+        return True
+    except Exception as e:
+        print(f"ERROR: could not open the issue: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
+
+
 def main():
     today = datetime.now(TZ).date()
-    msg = build_message(load_rows(), today)
+    rows = load_rows()
+
+    # Manual "prove it works" run. Sends on a day that would otherwise be silent.
+    if os.environ.get("TEST_MODE", "").lower() == "true":
+        print(f"{today}: TEST_MODE, forcing a delivery.")
+        if os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"):
+            send_telegram(f"\U0001F514 Test from the reminders bot, {fmt(today)}. "
+                          f"Delivery works. Next real one is Aug 16, Co Painting.")
+            return
+        ok = open_github_issue(
+            f"Test, {fmt(today)}: delivery check",
+            "Test run from the reminders bot. If this reached your phone, the "
+            "no-token fallback works.\n\nNext real reminder is Aug 16.\n\n"
+            "Close this issue, it is only a delivery check.")
+        sys.exit(0 if ok else 1)
+
+    msg = build_message(rows, today)
     if msg is None:
         print(f"{today}: nothing due, no message sent.")
         return
     # Counts only. The digest itself stays out of the public run log.
-    print(f"{today}: digest built, {len(msg.splitlines())} lines. Sending.")
-    send_telegram(msg)
+    print(f"{today}: digest built, {len(msg.splitlines())} lines.")
+
+    # Telegram is the real channel and gets the full digest, since it is private.
+    if os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"):
+        send_telegram(msg)
+        return
+
+    # No token yet, so fall back to a GitHub issue. Obfuscated, because public.
+    print("No Telegram creds, falling back to a GitHub issue.", file=sys.stderr)
+    title, body = build_public_note(rows, today)
+    if title and open_github_issue(title, body):
+        return
+    sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -4,9 +4,15 @@ on:
   schedule:
     # 11:00 UTC = 8:00 AM Halifax (ADT) / 7:00 AM (AST in winter)
     - cron: '0 11 * * *'
-  workflow_dispatch: {}   # lets you (or Claude) trigger a run manually
+  workflow_dispatch:      # lets you (or Claude) trigger a run manually
+    inputs:
+      test:
+        description: 'Force a message even when nothing is due, to prove delivery works'
+        type: boolean
+        default: false
 
-permissions: {}           # public repo, so hand the job nothing it does not need
+permissions:
+  issues: write            # the no-token fallback: GitHub pushes new issues to your phone
 
 jobs:
   remind:
@@ -22,4 +28,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           # The roster. Lives only as a secret, never in this repo.
           CLIENTS_CSV: ${{ secrets.CLIENTS_CSV }}
+          # Used only by the fallback, to open an issue when Telegram is not wired up.
+          GITHUB_TOKEN: ${{ github.token }}
+          TEST_MODE: ${{ inputs.test }}
         run: python reminder.py
