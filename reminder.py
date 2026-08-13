@@ -203,6 +203,9 @@ def open_github_issue(title, body):
     if not token or not repo:
         print("No GITHUB_TOKEN / GITHUB_REPOSITORY, skipping the issue fallback.", file=sys.stderr)
         return False
+    # An @mention notifies directly, which does not depend on watching the repo.
+    owner = os.environ.get("GITHUB_REPOSITORY_OWNER") or repo.split("/")[0]
+    body = f"@{owner}\n\n{body}"
     data = json.dumps({"title": title, "body": body, "labels": ["reminder"]}).encode()
     req = urllib.request.Request(
         f"https://api.github.com/repos/{repo}/issues", data=data, method="POST",
