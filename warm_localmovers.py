@@ -1,13 +1,15 @@
 """Keep localmoversbc.ca's page cache warm and catch broken styling.
 
-Runs from GitHub Actions. For every URL in the site's sitemaps it loads the page
+Runs on Roham's Mac every 2 hours (launchd: com.rgmarketing.localmovers-warm).
+GitHub's IPs get a bot challenge from the host, so it cannot run in Actions. For every URL in the site's sitemaps it loads the page
 like a visitor (so SpeedyCache stores it), then checks:
   - the page answers 200 and ends up cached
   - every Elementor stylesheet the cached page links to still exists
 If a stylesheet is missing it requests the page with ?cb=<time>, which makes
 Elementor write the file again (self-heal), and checks again.
-Silent when everything is fine. Telegram message (same bot as the client
-reminders) only for what it could not fix. Stdlib only.
+Silent when everything is fine. For what it could not fix it triggers the
+"Local Movers site alert" workflow in this repo, which sends the Telegram
+message with the client reminders bot. Stdlib only.
 """
 import json, os, re, sys, time, urllib.request, urllib.error
 
@@ -29,7 +31,8 @@ def get(url, timeout=60, method="GET"):
 
 def sitemap_urls():
     st, idx, _ = get(SITE + "/sitemap_index.xml")
-    print("sitemap_index:", st, len(idx), repr(idx[:160]))
+    if st != 200 or "<sitemapindex" not in idx:
+        print("sitemap_index:", st, len(idx), repr(idx[:160]))
     maps = re.findall(r"<loc>([^<]+)</loc>", idx) if st == 200 else []
     urls = []
     for m in maps:
@@ -51,16 +54,17 @@ def telegram(text):
     if os.environ.get("NOTIFY", "1") != "1":
         print("NOTIFY off (test run); message would be:\n" + text)
         return
-    tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
-    if not tok or not chat:
-        print("No Telegram secrets; message was:\n" + text)
-        return
-    data = json.dumps({"chat_id": chat, "text": text[:3900], "disable_web_page_preview": True}).encode()
-    req = urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendMessage", data=data, headers={"Content-Type": "application/json"})
+    import subprocess
+    gh = os.environ.get("GH_BIN", "/opt/homebrew/bin/gh")
     try:
-        urllib.request.urlopen(req, timeout=20).read()
+        r = subprocess.run([gh, "workflow", "run", "localmovers-alert.yml", "-R", "rohamghiasicw-star/client-reminders", "-f", "text=" + text[:3900]], capture_output=True, text=True, timeout=60)
+        print("alert relay:", r.returncode, r.stderr[:200])
     except Exception as e:
-        print("Telegram send failed:", e)
+        print("alert relay failed:", e)
+    try:
+        subprocess.run(["osascript", "-e", 'display notification "Local Movers site check found a problem. See Telegram." with title "Local Movers"'], timeout=10)
+    except Exception:
+        pass
 
 def main():
     urls = sitemap_urls()

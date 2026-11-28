@@ -1,0 +1,29 @@
+name: Local Movers site alert
+
+# Relay only. The cache warmer runs on Roham's Mac (the host's bot filter blocks GitHub's IPs)
+# and calls this workflow when something breaks, so the message goes out on the same Telegram bot.
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: 'Alert text'
+        required: true
+        type: string
+
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Send Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TEXT: ${{ inputs.text }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          d = json.dumps({"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": os.environ["TEXT"][:3900], "disable_web_page_preview": True}).encode()
+          urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendMessage", data=d, headers={"Content-Type": "application/json"}), timeout=20).read()
+          print("sent")
+          PY
