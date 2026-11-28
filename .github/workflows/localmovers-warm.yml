@@ -1,0 +1,27 @@
+name: Local Movers cache warm
+
+on:
+  schedule:
+    # every 2 hours at :20. SpeedyCache wipes its cache once a day around 03:00 site time,
+    # so the 04:20 / 06:20 UTC-7 runs rebuild every page before morning traffic.
+    - cron: '20 */2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: localmovers-warm
+  cancel-in-progress: false
+
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Warm the cache and check styling files
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python warm_localmovers.py
