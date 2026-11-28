@@ -6,6 +6,11 @@ on:
     # so the 04:20 / 06:20 UTC-7 runs rebuild every page before morning traffic.
     - cron: '20 */2 * * *'
   workflow_dispatch:
+    inputs:
+      notify:
+        description: 'Send Telegram on failure (off for test runs)'
+        type: boolean
+        default: false
 
 concurrency:
   group: localmovers-warm
@@ -24,4 +29,5 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NOTIFY: ${{ github.event_name == 'schedule' && '1' || (inputs.notify && '1' || '0') }}
         run: python warm_localmovers.py

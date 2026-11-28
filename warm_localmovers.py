@@ -29,6 +29,7 @@ def get(url, timeout=60, method="GET"):
 
 def sitemap_urls():
     st, idx, _ = get(SITE + "/sitemap_index.xml")
+    print("sitemap_index:", st, len(idx), repr(idx[:160]))
     maps = re.findall(r"<loc>([^<]+)</loc>", idx) if st == 200 else []
     urls = []
     for m in maps:
@@ -47,6 +48,9 @@ def css_links(body):
     return set(re.findall(r'(https://localmoversbc\.ca/wp-content/uploads/elementor/css/[^"\'?\s]+\.css)', body))
 
 def telegram(text):
+    if os.environ.get("NOTIFY", "1") != "1":
+        print("NOTIFY off (test run); message would be:\n" + text)
+        return
     tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not tok or not chat:
         print("No Telegram secrets; message was:\n" + text)
